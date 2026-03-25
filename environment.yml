@@ -1,0 +1,30 @@
+# conda env create --file environment.yml
+# mamba env create --file environment.yml
+name: harmonizing_mri
+channels:
+  - anaconda
+  - conda-forge
+  - defaults
+dependencies:
+  - black
+  - invoke
+  - jupyter
+  - jupyterlab
+  - matplotlib
+  - nbdime
+  - numpy
+  - pandas
+  - pip
+  - plotly
+  - pyjanitor
+  - pyprojroot
+  - python=3.10
+  - seaborn
+  - pip:
+      - session_info==1.0.1
+      - pyreadr==0.5.4
+      - pcntoolkit==1.0.0
+      - neuroHarmonize==2.4.5
+      - statsmodels==0.14.6
+      - nibabel==5.3.3
+      - neuroCombat==0.2.12

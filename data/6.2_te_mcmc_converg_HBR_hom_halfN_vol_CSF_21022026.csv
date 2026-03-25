@@ -1,0 +1,2 @@
+run_id,model,prior,rhat_max,rhat_mean,rhat_sd,ess_min,ess_median,ess_sd,n_divergent,max_treedepth,time_min
+vol_CSF,HBR_hom,halfN,1.0200043065470041,1.0000181518213351,0.001365613429359462,197.40251455869947,4001.218927629137,551.6082281073286,1,9,1.25

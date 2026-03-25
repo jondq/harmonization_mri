@@ -1,0 +1,131 @@
+---
+title: "R Notebook"
+output: html_notebook
+---
+
+```{r dependencies}
+library(rstan)
+library(readr)
+library(dplyr)
+library(posterior) # as_draws_df y summarize_draws
+
+setwd('/Users/jonedugr/Library/CloudStorage/OneDrive-SegurosSuramericana,S.A/projects/harmonizing_neuroimaging/r_code')
+rstan_options(auto_write = TRUE)
+options(mc.cores = parallel::detectCores()) # Utiliza todos los núcleos disponibles para cadenas paralelas
+
+```
+
+```{r load data}
+file_path <- '../data/01-colombian-fcon1000-07072025.csv'
+df <- read_csv(file_path)
+
+message("Dimensiones de los datos: ", nrow(df), " filas, ", ncol(df), " columnas.")
+print(head(df))
+```
+
+El modelo
+
+$$\large \mu_{\beta\mu},\mu_{\beta\sigma} \sim N(0, 10^3);  log(\sigma_{\beta\mu}),log(\sigma_{\beta\sigma}) \sim N(0,2.5)$$
+
+$$\large\beta_{\mu} \sim N({\mu}_{\beta\mu}, \sigma_{\beta\mu}^2),  \beta_{\sigma} \sim N({\mu}_{\beta\sigma}, \sigma_{\beta\sigma}^2)$$ $$\large y \sim N(f_{\mu}(X,\beta_{\mu}), f_{\sigma}^+(X,\beta_{\sigma})^2)$$
+
+```{r Preprocessing data}
+
+# Medida cerebral a modelar (y)
+y <- df$vol_GM
+
+# Covariables de interés (X)
+# Las covariables son 'age' y 'sex'. Necesitamos un intercepto y codificar 'sex' numéricamente.
+
+# Escalar 'age' (edad) para mejorar la convergencia del muestreador de Stan. (media 0, desviación estándar 1)
+age_scaled <- as.vector(scale(df$age)) # 'scale' devuelve una matriz, as.vector la convierte en un vector
+
+# 'sex' ya está codificado (0: Femenino, 1: Masculino)
+
+# Crear la matriz de diseño X.
+# Las columnas serán: [Intercepto (columna de unos), age_escalada, sex_numerico].
+X <- as.matrix(cbind(1, age_scaled, df$sex))
+
+# Identificador de sitio (site_id) - Encoding
+df$site_factor <- as.factor(df$site)
+site_id <- as.integer(df$site_factor)
+
+# Getting the N for Stan model
+N <- nrow(df)                 # Número total de participantes
+K <- ncol(X)                  # Número de covariables (incluido el intercepto)
+M <- nlevels(df$site_factor)  # Número único de sitios
+
+# Stan data in the correct fomat
+stan_data <- list(
+  N = N,
+  K = K,
+  M = M,
+  site_id = site_id,
+  X = X,
+  y = y
+)
+```
+
+```{r stan modelling}
+fit <- stan(
+  file = stan_file, 
+  data = stan_data,   
+  chains = 4,         # Número de cadenas MCMC a correr
+  iter = 2000,        # Número total de iteraciones por cadena (incluye warmup)
+  warmup = 1000,      # Número de iteraciones para warmup (descartadas)
+  thin = 1,           # Factor de adelgazamiento (cada cuántas muestras guardar). 1 = guardar todas.
+  seed = 123,         # Semilla para reproducibilidad
+  control = list(adapt_delta = 0.95) 
+)
+
+```
+
+```{r}
+
+message("\nResumen de los parámetros globales y z-scores:")
+# mu_beta_mu_global: Medias de los coeficientes de regresión a nivel global (intercepto, edad, sexo)
+# mu_log_sigma_noise_global: Media global de los logaritmos de las desviaciones estándar de ruido por sitio
+# sigma_beta_mu_global: Desviaciones estándar globales de los coeficientes de regresión (variabilidad entre sitios)
+# sigma_log_sigma_noise_global: Desviación estándar global de los logaritmos de las desviaciones estándar de ruido (variabilidad entre sitios)
+print(fit, pars = c("mu_beta_mu_global", "mu_log_sigma_noise_global", 
+                    "sigma_beta_mu_global", "sigma_log_sigma_noise_global","beta_mu_site_raw"), 
+      probs = c(0.025, 0.5, 0.975)) # Mostrar media, mediana y 95% de intervalo de credibilidad
+
+# Visualización de las distribuciones posteriores para los parámetros globales
+# Esto ayuda a evaluar la convergencia y las estimaciones.
+message("\n gráficos de diagnóstico y densidad para parámetros globales...")
+plot(fit, pars = c("mu_beta_mu_global", "mu_log_sigma_noise_global"))
+# Para gráficos más avanzados, puedes usar `bayesplot` o `tidybayes`
+
+```
+
+```{r z-scores}
+# Estas son las desviaciones individuales de la norma, ajustadas por los efectos de sitio.
+posterior_z_scores <- rstan::extract(fit, pars = "z_scores")$z_scores
+
+# Calcular la media posterior de los z-scores para cada observación
+mean_z_scores <- apply(posterior_z_scores, 2, mean)
+print("Primeras 10 medias de los z-scores: " )
+head(mean_z_scores, 10)
+```
+
+```{r}
+# Para analizar parámetros específicos de cada sitio
+# coeficientes de regresión de cada sitio:
+beta_site_samples <- rstan::extract(fit, pars = "beta_mu_site")$beta_mu_site
+beta_site_samples
+# Dimensión: [Número de muestras MCMC, Número de sitios, Número de covariables]
+message("\nDimensiones de las muestras de beta_mu_site: ", paste(dim(beta_site_samples), collapse = " x "))
+# Para acceder al coeficiente de edad (segunda covariable, índice 2) para el sitio 1:
+beta_site_samples[, 1, 2] 
+
+# Puedes usar 'posterior::as_draws_df(fit)' para convertir el resultado a un dataframe ordenado
+draws_df <- as_draws_df(fit)
+print(names(draws_df)) # Ver todos los nombres de los parámetros
+```
+
+Add a new chunk by clicking the *Insert Chunk* button on the toolbar or by pressing *Cmd+Option+I*.
+
+When you save the notebook, an HTML file containing the code and output will be saved alongside it (click the *Preview* button or press *Cmd+Shift+K* to preview the HTML file).
+
+The preview shows you a rendered HTML copy of the contents of the editor. Consequently, unlike *Knit*, *Preview* does not run any R code chunks. Instead, the output of the chunk when it was last run in the editor is displayed.
